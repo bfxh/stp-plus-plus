@@ -103,6 +103,9 @@ class PreConfig:
     lr: float = 2e-4
     weight_decay: float = 0.0
     warmup_ratio: float = 0.03
+    # >0 时改用「前 (1-lr_tail) 恒定、最后 lr_tail 余弦退火」，用来让不同总步数的
+    # 段拿到可比的学习率面积（默认 0 = 原来的全程余弦）。
+    lr_tail: float = 0.0
     seed: int = 82
     lora_r: int = 16
     lora_alpha: int = 32
@@ -338,6 +341,15 @@ def main() -> None:
     def lr_at(step: int) -> float:
         if step < warmup:
             return cfg.lr * step / warmup
+        # 恒定段 + 末端余弦：余弦按 total_steps 拉伸时，新增步数只能拿到很小的一段
+        # 学习率面积（§33.8 实测 0.031 vs 0.091）。tail>0 时改成「前 (1-tail) 恒定、
+        # 最后 tail 余弦退火」，让每一段的 lr 面积可比。
+        if cfg.lr_tail > 0:
+            start = int(total_steps * (1.0 - cfg.lr_tail))
+            if step <= start:
+                return cfg.lr
+            q = (step - start) / max(1, total_steps - start)
+            return cfg.lr * 0.5 * (1 + math.cos(math.pi * q))
         p = (step - warmup) / max(1, total_steps - warmup)
         return cfg.lr * 0.5 * (1 + math.cos(math.pi * p))
 
