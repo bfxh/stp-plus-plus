@@ -50,6 +50,11 @@ def main() -> None:
     ap.add_argument("--tokens-per-source", type=int, default=1_200_000)
     ap.add_argument("--block", type=int, default=512)
     ap.add_argument("--test-blocks", type=int, default=300)
+    ap.add_argument("--test-per-source", type=int, default=100,
+                    help="每个域从自己的尾部固定切出的 test 块数（跨预算共享同一把尺子）")
+    ap.add_argument("--tokenize-cap", type=int, default=0,
+                    help="每域 tokenize 到的固定上限；默认由 tokens_per_source 推出。"
+                         "固定它才能让不同预算的语料共享同一段尾部 test")
     ap.add_argument("--out", default="F:/aiwork/mixed_cache")
     a = ap.parse_args()
 
@@ -58,6 +63,7 @@ def main() -> None:
 
     per_source: dict[str, np.ndarray] = {}
     meta: dict[str, dict] = {}
+    cap = a.tokenize_cap or (a.tokens_per_source + 512 * a.test_per_source + 512)
     for spec in a.src:
         name, rest = spec.split(":", 1)
         path, field = rest.rsplit(":", 1)
@@ -68,7 +74,7 @@ def main() -> None:
                 continue
             ids.extend(tok(t, add_special_tokens=False)["input_ids"])
             ids.append(tok.eos_token_id)
-            if len(ids) >= a.tokens_per_source:
+            if len(ids) >= cap:          # 固定 cap：不同 token 预算共享同一段流、同一个尾部
                 break
         arr = np.asarray(ids, dtype=np.int32)
         n = (len(arr) // a.block) * a.block
@@ -79,9 +85,18 @@ def main() -> None:
 
     n = min(len(b) for b in per_source.values())
     names = list(per_source)
-    order = [per_source[names[i % len(names)]][i // len(names)] for i in range(n * len(names))]
-    merged = np.stack(order)
-    test, train = merged[-a.test_blocks:], merged[:-a.test_blocks]
+    # 关键：test 从*每个域自己的尾部*固定切，且从 train 里排除。
+    # 这样不同 token 预算的语料（3M / 7.2M）共享同一批 test 块，ppl 才跨语料可比。
+    # 用 merged[-300:] 会把 test 绑在"本语料的截断位置"，换预算就换尺子（实测基座 CE
+    # 1.678 vs 2.348，差 0.67 nats）。
+    tp = min(a.test_per_source, n // 4)
+    # 预算：每域 train 最多取 tokens_per_source 块，且不得侵入尾部 test 区
+    keep = a.tokens_per_source // a.block
+    tr = [b[:min(keep, len(b) - tp)] for b in per_source.values()]
+    te = [b[-tp:] for b in per_source.values()]      # 每域尾部 tp 块 = test
+    m = min(len(b) for b in tr)
+    train = np.stack([tr[i % len(tr)][i // len(tr)] for i in range(m * len(tr))])
+    test = np.stack([te[i % len(te)][i // len(te)] for i in range(tp * len(te))])
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
