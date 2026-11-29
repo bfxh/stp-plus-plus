@@ -121,6 +121,10 @@ class PreConfig:
     ademamix_alpha: float = 5.0
     ademamix_beta3: float = 0.9999
     log_every: int = 20
+    # 断点续跑：每 ckpt_every 步存一次（LoRA+优化器+正则器+位置），崩溃后 --resume 从该处续。
+    ckpt_every: int = 240
+    resume: bool = False
+    ckpt_dir: str = ""
     geom_kind: str = "none"
     lbd: float = 0.02
     geom_layers: str = "-1"
@@ -337,16 +341,46 @@ def main() -> None:
         p = (step - warmup) / max(1, total_steps - warmup)
         return cfg.lr * 0.5 * (1 + math.cos(math.pi * p))
 
-    log = open(out_dir / "train.jsonl", "w", encoding="utf-8")
     tap = HiddenTap(layers, li)
     gen = torch.Generator(device="cpu")
     gen.manual_seed(cfg.seed)
+    # ---- 断点续跑：本机 WSL 的 GPU 上下文会被 WDDM 在 20-30 分钟后重置
+    # （cudaErrorUnknown），所以必须能从中断处续上，而不是每次从头赌一遍。
+    ck_dir = Path(cfg.ckpt_dir) if cfg.ckpt_dir else out_dir
+    ck_dir.mkdir(parents=True, exist_ok=True)
+    ck_path = ck_dir / "ck.pt"
+    step = 0
+    start_epoch = 0
+    start_bstart = -1
+    if cfg.resume and ck_path.exists():
+        st = torch.load(ck_path, map_location="cpu", weights_only=False)
+        step = int(st["step"])
+        start_epoch = int(st["epoch"])
+        start_bstart = int(st["bstart"])
+        sd, rsd = st["model"], st.get("reg", {})
+        with torch.no_grad():
+            for n, p in model.named_parameters():
+                if p.requires_grad and n in sd:
+                    p.data.copy_(sd[n].to(p.device))
+            for n, p in reg.named_parameters():
+                if p.requires_grad and n in rsd:
+                    p.data.copy_(rsd[n].to(p.device))
+        if st.get("opt") is not None:
+            opt.load_state_dict(st["opt"])
+        if st.get("tau") is not None:
+            try:
+                reg._tau_ema = float(st["tau"])
+            except Exception:
+                pass
+        if st.get("gen") is not None:
+            gen.set_state(st["gen"])
+        print(f"[resume] step={step} from (epoch={start_epoch}, bstart={start_bstart})", flush=True)
+    log = open(out_dir / "train.jsonl", "a" if step else "w", encoding="utf-8")
     print(f"[cfg] geom={cfg.geom_kind} lbd={cfg.lbd} layers={li} whiten={cfg.whiten} "
           f"steps={total_steps} bs={cfg.bs} block={cfg.block} "
           f"train_blocks={len(train_blocks)}", flush=True)
 
     model.train()
-    step = 0
     t0 = time.time()
     running = {"ntp": 0.0, "aux": 0.0, "mtp": 0.0, "n": 0}
     done = False
@@ -355,10 +389,12 @@ def main() -> None:
     prof = None
     prof_steps = 0
 
-    for epoch in range(999):
+    for epoch in range(start_epoch, 999):
         for bstart in range(0, len(order), cfg.bs):
             if done:
                 break
+            if epoch == start_epoch and bstart <= start_bstart:
+                continue
             idx = order[bstart:bstart + cfg.bs]
             if prof_on:
                 if step == 2:
@@ -455,6 +491,17 @@ def main() -> None:
                       f"lam={rec['lam']:.4f} {int(rec['elapsed'])}s", flush=True)
 
             step += 1
+            if cfg.ckpt_every and step % cfg.ckpt_every == 0 and step < total_steps:
+                lsd = {n: p.detach().float().cpu() for n, p in model.named_parameters()
+                       if p.requires_grad}
+                regsd = {n: p.detach().float().cpu() for n, p in reg.named_parameters()
+                         if p.requires_grad}
+                st = {"step": step, "epoch": epoch, "bstart": bstart, "model": lsd,
+                      "reg": regsd, "opt": opt.state_dict(),
+                      "tau": float(getattr(reg, "_tau_ema", 0.0)), "gen": gen.get_state()}
+                tmp = ck_path.with_suffix(".tmp")
+                torch.save(st, tmp)
+                os.replace(tmp, ck_path)
             if step >= total_steps:
                 done = True
                 break
