@@ -55,6 +55,9 @@ def main() -> None:
     ap.add_argument("--tokenize-cap", type=int, default=0,
                     help="每域 tokenize 到的固定上限；默认由 tokens_per_source 推出。"
                          "固定它才能让不同预算的语料共享同一段尾部 test")
+    ap.add_argument("--shuffle", type=int, default=0,
+                    help="非 0 = 用该种子对每域 block 做确定性打散后再切 test/train。"
+                         "打散后 test 才是 i.i.d. 留出集，不会退化成某个话题族")
     ap.add_argument("--out", default="F:/aiwork/mixed_cache")
     a = ap.parse_args()
 
@@ -79,6 +82,9 @@ def main() -> None:
         arr = np.asarray(ids, dtype=np.int32)
         n = (len(arr) // a.block) * a.block
         blocks = arr[:n].reshape(-1, a.block)
+        if a.shuffle:                    # 先确定性打散：避免「尾部 test = 某个话题族」，
+                                         # 否则训练到更靠后的语料会因话题邻近而虚高
+            blocks = blocks[np.random.default_rng(a.shuffle).permutation(len(blocks))]
         per_source[name] = blocks
         meta[name] = {"blocks": int(len(blocks)), "tokens": int(n)}
         print(f"[{name}] tokens={n/1e6:.2f}M blocks={len(blocks)}", flush=True)
