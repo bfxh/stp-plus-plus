@@ -1,0 +1,72 @@
+{
+  "config": {
+    "model": "/mnt/f/aiwork/models/Llama-3.2-1B-Instruct",
+    "out_dir": "runs/big/shuf7M_s5760",
+    "steps": 5760,
+    "bs": 4,
+    "block": 512,
+    "train_ids": "",
+    "lr": 0.0002,
+    "weight_decay": 0.0,
+    "warmup_ratio": 0.03,
+    "seed": 82,
+    "lora_r": 64,
+    "lora_alpha": 128,
+    "rslora": false,
+    "lora_dropout": 0.05,
+    "grad_ckpt": true,
+    "bf16": true,
+    "fp16": false,
+    "optim": "adamw",
+    "muon_lr_scale": 1.0,
+    "ademamix_alpha": 5.0,
+    "ademamix_beta3": 0.9999,
+    "log_every": 240,
+    "ckpt_every": 240,
+    "resume": true,
+    "ckpt_dir": "/home/lbx13/ck/shuf7M_s5760",
+    "geom_kind": "none",
+    "lbd": 0.02,
+    "geom_layers": "-1",
+    "whiten": false,
+    "tau": 0.15,
+    "tau_adaptive": true,
+    "repulsion": 0.0,
+    "adaptive_lambda": "none",
+    "target_ratio": 0.15,
+    "eval_blocks": 200,
+    "load_8bit": false,
+    "ce_stride": 1,
+    "mtp_k": 0,
+    "mtp_weight": 1.0,
+    "domains": 3,
+    "domain_names": "",
+    "train_norms": false
+  },
+  "steps": 5760,
+  "wall_sec": 4624.6,
+  "n_train_blocks": 34791,
+  "eval": {
+    "ppl": 5.95129411754449,
+    "ce": 1.783608694655088,
+    "tokens": 102200,
+    "blocks": 200,
+    "domains": {
+      "g0": {
+        "ppl": 5.188867549741627,
+        "ce": 1.6465154748606823,
+        "blocks": 100
+      },
+      "g1": {
+        "ppl": 4.985002715441509,
+        "ce": 1.6064339481361225,
+        "blocks": 100
+      },
+      "g2": {
+        "ppl": 8.836195937424794,
+        "ce": 2.178856460212961,
+        "blocks": 100
+      }
+    }
+  }
+}
