@@ -58,6 +58,12 @@ def main() -> None:
     ap.add_argument("--shuffle", type=int, default=0,
                     help="非 0 = 用该种子对每域 block 做确定性打散后再切 test/train。"
                          "打散后 test 才是 i.i.d. 留出集，不会退化成某个话题族")
+    ap.add_argument("--budget-map", default="",
+                    help="逐域 token 预算，如 code=5990000,chat=3820000,zh=8000000；"
+                         "缺省域用 --tokens-per-source")
+    ap.add_argument("--concat", action="store_true",
+                    help="train 不再逐域等量交错，而是把所有域凑够的 block 拼起来后"
+                         "用 --shuffle 种子确定性打散（用于在总 U 不变的前提下换配比）")
     ap.add_argument("--out", default="F:/aiwork/mixed_cache")
     a = ap.parse_args()
 
@@ -97,11 +103,24 @@ def main() -> None:
     # 1.678 vs 2.348，差 0.67 nats）。
     tp = min(a.test_per_source, n // 4)
     # 预算：每域 train 最多取 tokens_per_source 块，且不得侵入尾部 test 区
-    keep = a.tokens_per_source // a.block
-    tr = [b[:min(keep, len(b) - tp)] for b in per_source.values()]
+    budgets = {}
+    if a.budget_map:
+        for kv in a.budget_map.split(","):
+            k, v = kv.split("=", 1)
+            budgets[k.strip()] = int(float(v))
+    keep = {nm: (budgets.get(nm, a.tokens_per_source) // a.block) for nm in per_source}
+    tr = [b[:min(keep[nm], len(b) - tp)] for nm, b in per_source.items()]
     te = [b[-tp:] for b in per_source.values()]      # 每域尾部 tp 块 = test
-    m = min(len(b) for b in tr)
-    train = np.stack([tr[i % len(tr)][i // len(tr)] for i in range(m * len(tr))])
+    if a.concat:
+        # 换配比用：各域按各自预算凑块，拼起来后用 --shuffle 种子打散
+        # （不打散的话 epoch 内会先 11.6k 块 code 再 7.5k chat 再 15.5k zh，
+        #  等于把课程学习偷偷塞进来，混淆配比这个自变量）
+        allb = np.concatenate(tr, axis=0)
+        allb = allb[np.random.default_rng(a.shuffle or 1).permutation(len(allb))]
+        train = allb
+    else:
+        m = min(len(b) for b in tr)
+        train = np.stack([tr[i % len(tr)][i // len(tr)] for i in range(m * len(tr))])
     test = np.stack([te[i % len(te)][i // len(te)] for i in range(tp * len(te))])
 
     out = Path(a.out)
@@ -109,7 +128,8 @@ def main() -> None:
     np.save(out / "train_b512.npy", train)
     np.save(out / "test_b512.npy", test)
     meta["_total"] = {"train_blocks": int(len(train)), "test_blocks": int(len(test)),
-                      "sources": names}
+                      "sources": names,
+                      "train_blocks_per_source": {nm: int(len(b)) for nm, b in zip(names, tr)}}
     (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"[done] train={len(train)} test={len(test)} sources={names} -> {out}", flush=True)
 

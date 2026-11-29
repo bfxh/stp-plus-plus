@@ -1,0 +1,8 @@
+[code] tokens=5.99M blocks=11697
+[chat] tokens=8.00M blocks=15626
+[zh] tokens=8.00M blocks=15628
+[done] train=34585 test=300 sources=['code', 'chat', 'zh'] -> /mnt/f/aiwork/mc_zhheavy
+[mc] md5 test:
+d31908fb4d025efe15714592b9a71b78  /mnt/f/aiwork/mc_zhheavy/test_b512.npy
+d31908fb4d025efe15714592b9a71b78  /mnt/f/aiwork/mc_shuf7M/test_b512.npy
+{'train_blocks': 34585, 'test_blocks': 300, 'sources': ['code', 'chat', 'zh'], 'train_blocks_per_source': {'code': 11597, 'chat': 7460, 'zh': 15528}}

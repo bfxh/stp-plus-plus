@@ -1,0 +1,20 @@
+{
+ "code": {
+  "rows": 1600,
+  "tokens": 584027,
+  "chars": 2469999,
+  "tok_per_char": 0.2364
+ },
+ "chat": {
+  "rows": 1600,
+  "tokens": 1815123,
+  "chars": 9024317,
+  "tok_per_char": 0.2011
+ },
+ "zh": {
+  "rows": 1600,
+  "tokens": 609964,
+  "chars": 773237,
+  "tok_per_char": 0.7888
+ }
+}
