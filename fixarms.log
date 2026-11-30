@@ -55,3 +55,5 @@
 [probe2048bs2] rc=0
 [ctx7680] start 00:08:12
 [ctx7680] ctx1024_s7680 try1 00:08:12
+[ctx7680] ctx1024_s7680 try1 rc=0 01:51:26
+[ctx7680] ctx1024_s7680 DONE 01:51:26
