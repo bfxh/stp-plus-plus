@@ -138,6 +138,9 @@ class PreConfig:
     adaptive_lambda: str = "none"
     target_ratio: float = 0.15
     eval_blocks: int = 200
+    # 评测窗口可以独立于训练窗口：训练 1024 / 评测 512 才能和所有历史臂共用同一把尺子
+    # （否则「换块长」= 换尺子，跟 block256 那次一样不可比）。0 = 跟 block 一致。
+    eval_block: int = 0
     # 8-bit 基座：这台机器 WDDM 的显存预算被主机内存压低到 ~2.6-3.0GB，bf16 权重
     # (2.5GB) 一个人就顶满。8-bit 只给对照实验用（读取的是"测法有没有分辨力"，
     # 不是绝对数值），所有臂在同一子协议下比较。
@@ -149,6 +152,11 @@ class PreConfig:
     # 的信息压进同一个位置。用于校准 ce_stride 缺口测试是否真的能检出信息。
     mtp_k: int = 0
     mtp_weight: float = 1.0
+    # t+2..t+mtp_k 走独立的低秩残差适配器（head 不新增参数，但表征不再逼主干共用）。
+    # 实测共用表征 + weight 1.0 时训练 ntp 全程卡在 2.55–2.84（学不动），
+    # 因为 h_t 被要求同时做 t+1 和 t+2 的充分统计量。
+    mtp_adapter: bool = False
+    mtp_adapter_r: int = 16
     # 分域评测：混合语料是 round-robin 交错的，测试块 i%domains 属于同一域。
     # 大于 1 时额外报告每域 ppl，用来把"选数据"与"改域配比"解耦。
     domains: int = 1
@@ -184,8 +192,23 @@ def evaluate_ppl(model, blocks, body, head, device, dtype, limit: int) -> dict:
     return {"ppl": math.exp(min(ce, 20.0)), "ce": ce, "tokens": int(count), "blocks": min(limit, len(blocks))}
 
 
+class MTPAdapter(torch.nn.Module):
+    """h + up(down(h))：零初始化上投影 → 起点等价于恒等，训练中长成"往前一位"的残差。"""
+
+    def __init__(self, d: int, r: int = 16):
+        super().__init__()
+        self.down = torch.nn.Linear(d, r, bias=False)
+        self.up = torch.nn.Linear(r, d, bias=False)
+        torch.nn.init.normal_(self.down.weight, std=0.02)
+        torch.nn.init.zeros_(self.up.weight)
+
+    def forward(self, h):
+        return h + self.up(self.down(h)).to(h.dtype)
+
+
 def chunked_offsets(hidden: torch.Tensor, head: torch.nn.Module,
-                    terms: list[tuple[torch.Tensor, int]], chunk: int = 64) -> list[torch.Tensor]:
+                    terms: list[tuple[torch.Tensor, int]], chunk: int = 64,
+                    adapters: list = None) -> list[torch.Tensor]:
     """One lm_head pass per chunk, several label/offset pairs read off the same logits.
 
     terms = [(labels, offset), ...]; position s is scored against labels[:, s+offset].
@@ -199,12 +222,19 @@ def chunked_offsets(hidden: torch.Tensor, head: torch.nn.Module,
         e = min(s + chunk, T - 1)
         # 保持 bf16：fp32 上采样会让每个偏移都留一份 4*511*128256*4B ≈ 1GB 的
         # logits + softmax 在反向图上，三个偏移就 3GB —— 8GB 卡直接 OOM。
-        logits = head(hidden[:, s:e])
+        hb = hidden[:, s:e]
+        logits_base = head(hb)
         for i, (lab, off) in enumerate(terms):
             tgt = lab[:, s + off:e + off]
             k = min(tgt.shape[1], e - s)
             if k <= 0:
                 continue
+            ad = None if adapters is None else adapters[i]
+            # 有独立适配器时，这个偏移走自己的低秩残差 + 同一个 head：
+            # 让 t+2 目标在**自己的子空间**里学"往前挪一位"，而不是逼主干把
+            # h_t 同时优化成 t+1 和 t+2 两个互相冲突的充分统计量
+            # （实测共用表征时训练 ntp 全程卡在 2.55–2.84，学不动）。
+            logits = logits_base if ad is None else head(ad(hb))
             lg = logits[:, :k]
             sums[i] = sums[i] + F.cross_entropy(
                 lg.reshape(-1, lg.size(-1)), tgt[:, :k].reshape(-1),
@@ -298,7 +328,7 @@ def main() -> None:
         print(f"[fuse-mlp] gate+up fused in {n_fused} layers (one 2*d_ff wide GEMM)", flush=True)
 
     train_blocks = build_blocks(tok, "train", cfg.block)
-    eval_blocks = build_blocks(tok, "test", cfg.block)
+    eval_blocks = build_blocks(tok, "test", cfg.eval_block or cfg.block)
     if cfg.train_ids:
         sel = np.load(cfg.train_ids)
         print(f"[select] {len(sel)} / {len(train_blocks)} blocks from {cfg.train_ids}", flush=True)
@@ -327,6 +357,14 @@ def main() -> None:
     )
     reg = GeometricRegularizer(d_model, gcfg).to(device)
 
+    # 多偏移的独立适配器：挂在 model 上，这样断点续跑按 named_parameters 存取也能覆盖到。
+    mtp_ads = None
+    if cfg.mtp_k > 1 and cfg.mtp_adapter:
+        model.mtp_ads = torch.nn.ModuleList(
+            [MTPAdapter(d_model, cfg.mtp_adapter_r) for _ in range(cfg.mtp_k - 1)]).to(device)
+        mtp_ads = [None] + list(model.mtp_ads)     # terms[0] 是 t+1，保持共享恒等
+        print(f"[mtp] adapter r={cfg.mtp_adapter_r} x{cfg.mtp_k - 1}", flush=True)
+
     trainable = [p for p in model.parameters() if p.requires_grad]
     trainable += [p for p in reg.parameters() if p.requires_grad]
     total_steps = cfg.steps
@@ -344,6 +382,8 @@ def main() -> None:
         # 恒定段 + 末端余弦：余弦按 total_steps 拉伸时，新增步数只能拿到很小的一段
         # 学习率面积（§33.8 实测 0.031 vs 0.091）。tail>0 时改成「前 (1-tail) 恒定、
         # 最后 tail 余弦退火」，让每一段的 lr 面积可比。
+        if cfg.lr_tail < 0:              # <0 = 全程恒定（只用于短探针，和长跑第 N 步的 lr 对齐）
+            return cfg.lr
         if cfg.lr_tail > 0:
             start = int(total_steps * (1.0 - cfg.lr_tail))
             if step <= start:
@@ -457,7 +497,7 @@ def main() -> None:
                 # 8GB / WDDM 下才稳得住（数值不变，只是切法不同）。
                 chunk = int(os.environ.get("STPP_LOGIT_CHUNK",
                                            32 if cfg.mtp_k > 1 else 64))
-                ces = chunked_offsets(h_last, head, terms, chunk=chunk)
+                ces = chunked_offsets(h_last, head, terms, chunk=chunk, adapters=mtp_ads)
                 ntp = ces[0]
                 if cfg.mtp_k > 1:
                     mtp = sum(ces[1:]) / (cfg.mtp_k - 1)

@@ -1,1 +1,7 @@
 [queue] queue start 06:35:26
+[queue] flat arm no longer running (run.json: yes) 07:44:58
+[queue] launch mtp2 07:44:58
+[queue] mtp2 finished; run.json: yes 08:56:18
+[queue] launch zhh 08:56:18
+[queue] zhh finished; run.json: yes 09:48:29
+[queue] queue done 09:48:29

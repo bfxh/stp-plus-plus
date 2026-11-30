@@ -12,3 +12,33 @@
 [flat] flat7M_s5760 try3 06:26:10
 [flat] start 06:26:51
 [flat] flat7M_s5760 try1 06:26:51
+[flat] flat7M_s5760 try1 rc=0 07:44:43
+[flat] flat7M_s5760 DONE 07:44:43
+[mtp2] start 07:44:58
+[mtp2] mtp2_s3840 try1 07:44:58
+[mtp2] mtp2_s3840 try1 rc=0 08:56:18
+[mtp2] mtp2_s3840 DONE 08:56:18
+[zhh] start 08:56:18
+[zhh] zhh_s3840 try1 08:56:18
+[zhh] zhh_s3840 try1 rc=0 09:48:29
+[zhh] zhh_s3840 DONE 09:48:29
+[probe] probe_mtpA start 20:16:57
+[probe] probe_mtpA rc=2 20:17:51
+[probe] probe_mtpB start 20:17:51
+[probe] probe_mtpB rc=2 20:17:52
+[probe] probe_mtpC start 20:17:52
+[probe] probe_mtpC rc=2 20:17:54
+[probe] all done 20:17:54
+[probe] probe_mtpA start 20:21:35
+[probe] probe_mtpA rc=1 20:23:16
+[probe] probe_mtpB start 20:23:16
+[probe] probe_mtpB rc=0 20:29:23
+[probe] probe_mtpC start 20:29:23
+[probe] probe_mtpC rc=1 20:30:03
+[probe] all done 20:30:03
+[ctx] start 20:44:56
+[ctx] ctx1024_s3840 try1 20:44:56
+[ctx] ctx1024_s3840 try1 rc=0 20:46:27
+[ctx] ctx1024_s3840 DONE 20:46:27
+[ctx] start 20:48:41
+[ctx] ctx1024_s3840 try1 20:48:41
