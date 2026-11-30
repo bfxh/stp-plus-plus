@@ -46,3 +46,12 @@
 [ctx] ctx1024_s3840 DONE 21:40:53
 [ctx2] start 21:52:33
 [ctx2] ctx2048_s3840 try1 21:52:33
+[ctx2] ctx2048_s3840 try1 rc=0 22:44:41
+[ctx2] ctx2048_s3840 DONE 22:44:41
+[ctx5760] start 22:45:02
+[ctx5760] ctx1024_s5760 try1 22:45:02
+[ctx5760] ctx1024_s5760 try1 rc=0 00:02:22
+[ctx5760] ctx1024_s5760 DONE 00:02:22
+[probe2048bs2] rc=0
+[ctx7680] start 00:08:12
+[ctx7680] ctx1024_s7680 try1 00:08:12

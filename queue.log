@@ -5,3 +5,7 @@
 [queue] launch zhh 08:56:18
 [queue] zhh finished; run.json: yes 09:48:29
 [queue] queue done 09:48:29
+[q2] q2 armed (waits for ctx2048) 21:57:30
+[q2] ctx2048 no longer running (run.json: yes) 22:44:32
+[q2] launch ctx1024_s5760 22:45:02
+[q2] ctx1024_s5760 done (run.json: yes) 00:02:22
