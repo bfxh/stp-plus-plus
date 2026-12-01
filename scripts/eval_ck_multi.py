@@ -1,15 +1,19 @@
-"""Score historical arms from ck.pt on TWO rulers, single pass per view.
+"""Score every historical arm from ck.pt on the canonical ruler(s), single pass.
 
-official_512 : mc_ctx1024/test_b512.npy[:200]      (the ruler every arm used)
+official_512 : mc_ctx1024/test_b512.npy[:200]   (the ruler every arm used)
 probe w      : mc_probe2k 300x2048 -> nested 512/1024/2048 on identical text
 
-Per-domain CE is accumulated from per-block NLL sums (no second pass).
+Also dumps per-block NLL (nll/ntk) so any two arms can be compared **paired** on the
+same blocks later, without re-running forward passes.
+
+Per-domain CE comes from per-block sums (no second pass).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
 import sys
 import time
 
@@ -24,7 +28,6 @@ TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down
 
 @torch.no_grad()
 def block_nll(model, blocks: np.ndarray, pos_chunk: int = 512):
-    """Per-block (nll_sum, n_tokens) for shifted positions."""
     nll = np.zeros(len(blocks), dtype=np.float64)
     ntk = np.zeros(len(blocks), dtype=np.float64)
     for i, b in enumerate(blocks):
@@ -72,7 +75,8 @@ def main() -> None:
     ap.add_argument("--off_cache", default="/mnt/f/aiwork/mc_ctx1024")
     ap.add_argument("--probe", default="/mnt/f/aiwork/mc_probe2k")
     ap.add_argument("--off_blocks", type=int, default=200)
-    ap.add_argument("--views", default="512,1024,2048")
+    ap.add_argument("--views", default="")
+    ap.add_argument("--nll_dir", default="")
     ap.add_argument("--r", type=int, default=64)
     ap.add_argument("--alpha", type=int, default=128)
     ap.add_argument("--out", default="runs/big/ledger.json")
@@ -86,17 +90,24 @@ def main() -> None:
         "2048": (probe.reshape(-1, 2048), lambda i: i % 3),
     }
     ledger = {}
+    if os.path.exists(a.out):
+        try:
+            ledger = json.load(open(a.out))
+        except Exception:
+            ledger = {}
     for tag in [t.strip() for t in a.tags.split(",") if t.strip()]:
         t0 = time.time()
         model, step = load_arm(f"{a.ck_root}/{tag}/ck.pt", a.model, a.r, a.alpha)
         nll, ntk = block_nll(model, big)
-        e = {"step": step, "official_512": {"blocks": len(big), "ce": ce_of(nll, ntk),
-                                           "ppl": math.exp(ce_of(nll, ntk)),
-                                           "tokens": int(ntk.sum())}}
-        print(f"[{tag}] official_512 ce={ce_of(nll, ntk):.4f}", flush=True)
+        bank = {"official": (nll, ntk)}
+        ce = ce_of(nll, ntk)
+        e = {"step": step, "official_512": {"blocks": len(big), "ce": ce,
+                                           "ppl": math.exp(ce), "tokens": int(ntk.sum())}}
+        print(f"[{tag}] official_512 ce={ce:.4f} ppl={math.exp(ce):.3f}", flush=True)
         for name in [v.strip() for v in a.views.split(",") if v.strip()]:
             blocks, dom_of = views[name]
             nll, ntk = block_nll(model, blocks)
+            bank[name] = (nll, ntk)
             idx = np.arange(len(blocks))
             per = [ce_of(nll, ntk, idx[[dom_of(int(i)) == d for i in idx]]) for d in range(3)]
             ce = ce_of(nll, ntk)
@@ -107,6 +118,11 @@ def main() -> None:
         ledger[tag] = e
         with open(a.out, "w") as f:
             json.dump(ledger, f, indent=2)
+        if a.nll_dir:
+            os.makedirs(a.nll_dir, exist_ok=True)
+            np.savez(f"{a.nll_dir}/{tag}.npz",
+                     **{f"nll_{k}": v[0] for k, v in bank.items()},
+                     **{f"ntk_{k}": v[1] for k, v in bank.items()})
         print(f"[{tag}] done {e['sec']}s", flush=True)
         del model
         torch.cuda.empty_cache()

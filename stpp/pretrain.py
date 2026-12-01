@@ -552,7 +552,7 @@ def main() -> None:
                       f"lam={rec['lam']:.4f} {int(rec['elapsed'])}s", flush=True)
 
             step += 1
-            if cfg.ckpt_every and step % cfg.ckpt_every == 0 and step < total_steps:
+            if cfg.ckpt_every and (step % cfg.ckpt_every == 0 or step >= total_steps):
                 lsd = {n: p.detach().float().cpu() for n, p in model.named_parameters()
                        if p.requires_grad}
                 regsd = {n: p.detach().float().cpu() for n, p in reg.named_parameters()
