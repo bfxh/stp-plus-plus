@@ -1,5 +1,10 @@
-"""Re-score historical arms from ck.pt on TWO rulers: official 512 (200 blocks) and
-probe2k multi-window. One base load per tag; results appended to a JSON ledger."""
+"""Score historical arms from ck.pt on TWO rulers, single pass per view.
+
+official_512 : mc_ctx1024/test_b512.npy[:200]      (the ruler every arm used)
+probe w      : mc_probe2k 300x2048 -> nested 512/1024/2048 on identical text
+
+Per-domain CE is accumulated from per-block NLL sums (no second pass).
+"""
 from __future__ import annotations
 
 import argparse
@@ -10,13 +15,36 @@ import time
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from peft import LoraConfig, get_peft_model
 from transformers import AutoModelForCausalLM
 
-sys.path.insert(0, "/mnt/c/Users/lbx13/Doubao/chats/2026-11-24/new-chat-7/stp-plus-plus")
-from scripts.base_ruler import ce_view  # noqa: E402
-
 TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+
+@torch.no_grad()
+def block_nll(model, blocks: np.ndarray, pos_chunk: int = 512):
+    """Per-block (nll_sum, n_tokens) for shifted positions."""
+    nll = np.zeros(len(blocks), dtype=np.float64)
+    ntk = np.zeros(len(blocks), dtype=np.float64)
+    for i, b in enumerate(blocks):
+        ids = torch.from_numpy(np.ascontiguousarray(b, dtype=np.int64)).cuda()[None]
+        logits = model(input_ids=ids).logits[0]
+        tgt = ids[0, 1:]
+        T = logits.shape[0] - 1
+        s = 0
+        while s < T:
+            e = min(s + pos_chunk, T)
+            nll[i] += float(F.cross_entropy(logits[s:e].float(), tgt[s:e], reduction="sum"))
+            s = e
+        ntk[i] = T
+    return nll, ntk
+
+
+def ce_of(nll, ntk, mask=None):
+    if mask is None:
+        return float(nll.sum() / max(ntk.sum(), 1.0))
+    return float(nll[mask].sum() / max(ntk[mask].sum(), 1.0))
 
 
 def load_arm(ck, mpath, r, alpha):
@@ -60,29 +88,26 @@ def main() -> None:
     ledger = {}
     for tag in [t.strip() for t in a.tags.split(",") if t.strip()]:
         t0 = time.time()
-        ck = f"{a.ck_root}/{tag}/ck.pt"
-        model, step = load_arm(ck, a.model, a.r, a.alpha)
-        off_ce, _, off_nt = ce_view(model, big)
-        e = {"step": step, "official_512": {"blocks": len(big), "ce": off_ce,
-                                            "ppl": math.exp(off_ce), "tokens": off_nt}}
-        print(f"[{tag}] official_512 ce={off_ce:.4f} ppl={math.exp(off_ce):.3f}", flush=True)
+        model, step = load_arm(f"{a.ck_root}/{tag}/ck.pt", a.model, a.r, a.alpha)
+        nll, ntk = block_nll(model, big)
+        e = {"step": step, "official_512": {"blocks": len(big), "ce": ce_of(nll, ntk),
+                                           "ppl": math.exp(ce_of(nll, ntk)),
+                                           "tokens": int(ntk.sum())}}
+        print(f"[{tag}] official_512 ce={ce_of(nll, ntk):.4f}", flush=True)
         for name in [v.strip() for v in a.views.split(",") if v.strip()]:
             blocks, dom_of = views[name]
-            ce, _, nt = ce_view(model, blocks)
-            per = []
-            for d in range(3):
-                sub = blocks[[i for i in range(len(blocks)) if dom_of(i) == d]]
-                c2, _, _ = ce_view(model, sub)
-                per.append(c2)
+            nll, ntk = block_nll(model, blocks)
+            idx = np.arange(len(blocks))
+            per = [ce_of(nll, ntk, idx[[dom_of(int(i)) == d for i in idx]]) for d in range(3)]
+            ce = ce_of(nll, ntk)
             e[name] = {"blocks": int(len(blocks)), "ce": ce, "ppl": math.exp(ce),
-                       "tokens": nt, "domains": per}
-            print(f"[{tag}] probe_{name} ce={ce:.4f} ppl={math.exp(ce):.3f} "
-                  f"dom={[round(x,4) for x in per]}", flush=True)
+                       "tokens": int(ntk.sum()), "domains": per}
+            print(f"[{tag}] probe_{name} ce={ce:.4f} dom={[round(x,4) for x in per]}", flush=True)
         e["sec"] = round(time.time() - t0, 1)
         ledger[tag] = e
-        print(f"[{tag}] done in {e['sec']}s", flush=True)
         with open(a.out, "w") as f:
             json.dump(ledger, f, indent=2)
+        print(f"[{tag}] done {e['sec']}s", flush=True)
         del model
         torch.cuda.empty_cache()
     print(f"[done] -> {a.out}", flush=True)
