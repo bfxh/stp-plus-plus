@@ -128,6 +128,9 @@ class PreConfig:
     ckpt_every: int = 240
     resume: bool = False
     ckpt_dir: str = ""
+    # 逗号分隔的步数节点（如 "3840,7680,11520"）：命中时在 ck.pt 之外另存 ck_<step>.pt 快照。
+    # 用于在同一条训练轨迹上取多个量级点测 k，避免跨臂横截面带来的 seed/语料差异。
+    ckpt_keep: str = ""
     geom_kind: str = "none"
     lbd: float = 0.02
     geom_layers: str = "-1"
@@ -592,6 +595,10 @@ def main() -> None:
                 tmp = ck_path.with_suffix(".tmp")
                 torch.save(st, tmp)
                 os.replace(tmp, ck_path)
+                if cfg.ckpt_keep and str(step) in {x.strip() for x in cfg.ckpt_keep.split(",")}:
+                    import shutil as _sh
+                    _sh.copyfile(ck_path, ck_dir / f"ck_{step}.pt")
+                    print(f"[ck] snapshot ck_{step}.pt", flush=True)
             if step >= total_steps:
                 done = True
                 break
