@@ -61,3 +61,15 @@
 [p40] ctx2048_bs2_s1920 try1 07:22:47
 [p40] ctx2048_bs2_s1920 try1 rc=0 08:21:25
 [p40] ctx2048_bs2_s1920 DONE 08:21:25
+[p43] start 21:10:59
+[p43] mixwin_s3840 try1 21:10:59
+[p43] mixwin_s3840 try1 rc=1 21:12:50
+[p43] mixwin_s3840 try2 21:13:10
+[p43] start 21:13:23
+[p43] mixwin_s3840 try1 21:13:23
+[p43] mixwin_s3840 try2 rc=1 21:19:48
+[p43] mixwin_s3840 try3 21:20:09
+[p43] start 21:47:33
+[p43] mixwin_s3840 try1 21:47:33
+[p43] mixwin_s3840 try1 rc=0 22:57:25
+[p43] mixwin_s3840 DONE 22:57:25

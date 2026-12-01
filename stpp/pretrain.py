@@ -141,6 +141,11 @@ class PreConfig:
     # 评测窗口可以独立于训练窗口：训练 1024 / 评测 512 才能和所有历史臂共用同一把尺子
     # （否则「换块长」= 换尺子，跟 block256 那次一样不可比）。0 = 跟 block 一致。
     eval_block: int = 0
+    # 混合窗训练：每步从 mix_windows（如 "512,1024,2048"）轮换取一个窗长，三种切法
+    # 对齐到同一份 token 流（都从 2048 边界切）。用于检验"短窗擅长冷启动、长窗擅长
+    # 长上下文"这两个互斥收益能否在同一组权重上叠加。步数口径与单窗臂相同，
+    # token 数会随平均窗长变化（预注册里写明）。
+    mix_windows: str = ""
     # 历史兼容：2026-12-01 之前 evaluate_ppl 对已归一化的 hidden 又套了一次 RMSNorm，
     # 等于把有效温度调低，CE 系统性偏乐观 0.07-0.08。默认 False（正确路径）；
     # 复现旧臂的 run.json 数字时打开。
@@ -446,6 +451,18 @@ def main() -> None:
     running = {"ntp": 0.0, "aux": 0.0, "mtp": 0.0, "n": 0}
     done = False
     order = np.random.default_rng(cfg.seed).permutation(len(train_blocks))
+    mix_Ts: list[int] = []
+    mix_blocks: dict[int, np.ndarray] = {}
+    mix_order: dict[int, np.ndarray] = {}
+    mix_cur: dict[int, int] = {}
+    if cfg.mix_windows:
+        mix_Ts = [int(x) for x in cfg.mix_windows.split(",") if x.strip()]
+        for t in mix_Ts:
+            mix_blocks[t] = build_blocks(tok, "train", t)
+            mix_order[t] = np.random.default_rng(cfg.seed + t).permutation(len(mix_blocks[t]))
+            mix_cur[t] = 0
+        print(f"[mix] windows={mix_Ts} blocks="
+              + " ".join(f"{t}:{len(mix_blocks[t])}" for t in mix_Ts), flush=True)
     prof_on = os.environ.get("STPP_PROFILE") == "1"
     prof = None
     prof_steps = 0
@@ -456,7 +473,20 @@ def main() -> None:
                 break
             if epoch == start_epoch and bstart <= start_bstart:
                 continue
-            idx = order[bstart:bstart + cfg.bs]
+            if mix_Ts:
+                t_cur = mix_Ts[step % len(mix_Ts)]
+                src = mix_blocks[t_cur]
+                cur = mix_cur[t_cur]
+                if cur + cfg.bs > len(mix_order[t_cur]):
+                    mix_order[t_cur] = np.random.default_rng(
+                        cfg.seed + t_cur + 17 * epoch).permutation(len(src))
+                    cur = 0
+                idx = mix_order[t_cur][cur:cur + cfg.bs]
+                mix_cur[t_cur] = cur + cfg.bs
+                ids = torch.as_tensor(src[idx], device=device)
+            else:
+                idx = order[bstart:bstart + cfg.bs]
+                ids = torch.as_tensor(train_blocks[idx], device=device)
             if prof_on:
                 if step == 2:
                     prof = torch.profiler.profile(
@@ -471,7 +501,6 @@ def main() -> None:
                     print(ka.table(sort_by="self_cuda_time_total", row_limit=30), flush=True)
                     log.close()
                     raise SystemExit(0)
-            ids = torch.as_tensor(train_blocks[idx], device=device)
             attn = torch.ones_like(ids)
             labels = ids.clone().long()
 
