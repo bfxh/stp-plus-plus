@@ -141,6 +141,10 @@ class PreConfig:
     # 评测窗口可以独立于训练窗口：训练 1024 / 评测 512 才能和所有历史臂共用同一把尺子
     # （否则「换块长」= 换尺子，跟 block256 那次一样不可比）。0 = 跟 block 一致。
     eval_block: int = 0
+    # 历史兼容：2026-12-01 之前 evaluate_ppl 对已归一化的 hidden 又套了一次 RMSNorm，
+    # 等于把有效温度调低，CE 系统性偏乐观 0.07-0.08。默认 False（正确路径）；
+    # 复现旧臂的 run.json 数字时打开。
+    eval_double_norm: bool = False
     # 8-bit 基座：这台机器 WDDM 的显存预算被主机内存压低到 ~2.6-3.0GB，bf16 权重
     # (2.5GB) 一个人就顶满。8-bit 只给对照实验用（读取的是"测法有没有分辨力"，
     # 不是绝对数值），所有臂在同一子协议下比较。
@@ -172,7 +176,8 @@ def parse_layers(s: str) -> list[int]:
 
 
 @torch.no_grad()
-def evaluate_ppl(model, blocks, body, head, device, dtype, limit: int) -> dict:
+def evaluate_ppl(model, blocks, body, head, device, dtype, limit: int,
+                 double_norm: bool = False) -> dict:
     model.eval()
     total, count = 0.0, 0.0
     for i in range(min(limit, len(blocks))):
@@ -181,7 +186,11 @@ def evaluate_ppl(model, blocks, body, head, device, dtype, limit: int) -> dict:
         with torch.autocast(device_type="cuda", dtype=dtype,
                             enabled=(dtype in (torch.bfloat16, torch.float16))):
             hidden = body(input_ids=ids, attention_mask=attn).last_hidden_state
-            h = body.norm(hidden) if hasattr(body, "norm") else hidden
+            # LlamaModel.forward 已经在最后做了一次 RMSNorm，这里再套一次不是恒等：
+            # norm.weight 均值 2.35，双归一化等于改有效温度，实测把 CE 压低 0.083
+            # （同模型同 20 块：单归一化 1.9782 / 双归一化 1.8953）。默认改正；
+            # 要 1:1 复现 2026-12-01 之前的所有历史臂数字，传 double_norm=True。
+            h = body.norm(hidden) if (double_norm and hasattr(body, "norm")) else hidden
             logits = head(h[:, :-1]).float()
             tgt = ids[:, 1:].long()
             total += float(F.cross_entropy(
@@ -560,14 +569,16 @@ def main() -> None:
         if done:
             break
 
-    ppl = evaluate_ppl(model, eval_blocks, body, head, device, dtype, cfg.eval_blocks)
+    ppl = evaluate_ppl(model, eval_blocks, body, head, device, dtype, cfg.eval_blocks,
+                       cfg.eval_double_norm)
     if cfg.domains > 1:
         names = [s.strip() for s in cfg.domain_names.split(",") if s.strip()] or \
                 [f"g{g}" for g in range(cfg.domains)]
         ppl["domains"] = {}
         for g, name in enumerate(names[:cfg.domains]):
             sub = eval_blocks[g::cfg.domains]
-            r = evaluate_ppl(model, sub, body, head, device, dtype, cfg.eval_blocks)
+            r = evaluate_ppl(model, sub, body, head, device, dtype, cfg.eval_blocks,
+                             cfg.eval_double_norm)
             ppl["domains"][name] = {"ppl": r["ppl"], "ce": r["ce"], "blocks": r["blocks"]}
     # Adapters are ~50 MB per run and are not needed for the reported metrics
     # (ppl is computed in-process above). Keep them only when explicitly asked,
