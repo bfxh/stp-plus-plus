@@ -217,7 +217,27 @@ python3 scripts/eval_ck_multi.py --tags ctx1024_s7680 --views 512,1024,2048
 
 # 全臂账本
 bash scripts/run_ledger_all.sh
+
+# 存量 ck 瘦身（去 optimizer，保留可评测权重）
+python3 scripts/slim_ck.py --root /home/lbx13/ck --min-mb 300
 ```
+
+### 7.1 ck 存储：zstd 没用，砍 optimizer 才有用
+
+20 个跑完的臂，每个 `ck.pt` 517 MB，合计 9.6 GB。先试通用压缩：
+`zstd -19 --long=27 -T4` 对整文件只有 **8.6%**（516 → 472 MiB）——bf16/fp32 权重本身熵就高，
+再压是白费事（517 MB 压一遍要 57 s）。
+
+真正占空间的是 `opt`：`ck.pt` = `model`（fp32，180 MB）+ Adam `exp_avg`/`exp_avg_sq`（约 330 MB）
++ 空的 `reg`。所以 `scripts/slim_ck.py` 直接丢掉 `opt`/`reg`，**model 原样 fp32 拷贝**，
+写入前逐张量 `torch.equal` 校验（不 bit-exact 就放弃替换）。
+
+- 20 个 ck：541 → 180 MB，**3.00×**，合计 9.6 → 4.9 GB（省 6.86 GB）。
+- 实证：瘦身后的 `ctx1024_s3840` 重评 **2.4385**、`quad_mixwin_s3840` 重评 **2.3121**，
+  与账本逐位一致（224 个 LoRA 全命中、0 unexpected）。
+- 代价：**不能续训**（Adam 动量没了）。所有臂都已跑完、量轴也已收口，这个代价可接受；
+  若哪天要续训某个臂，只能从头跑。
+- 清单：`runs/big/slimmed_ckpt_manifest.json`（每个文件的 before/after 字节、丢弃键、耗时）。
 
 ---
 
