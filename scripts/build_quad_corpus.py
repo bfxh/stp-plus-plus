@@ -120,21 +120,32 @@ def main() -> None:
         te.append(streams[d][-a.test_per_domain * a.block_test:].reshape(-1, a.block_test))
     test = np.stack([te[i % 4][i // 4] for i in range(a.test_per_domain * 4)])
 
-    # ---- train: 各域头部按各自预算，1024 粒度，按比例交错 ----
-    tr, per = [], {}
+    # ---- train: 各域头部按各自预算，先在 2048 网格上切，再派生 1024 / 512 ----
+    # 三种粒度必须是同一条 2048 网格的劈分，否则 mix_windows 的"同一段文本换窗长"不成立。
+    tr, per, per2048 = [], {}, {}
     for d in names:
         body = streams[d][: len(streams[d]) - test_tokens]
         nb = min(budgets.get(d, 0) // a.block_train, len(body) // a.block_train)
-        if nb == 0:
+        nb = (nb // 2) * 2                       # 保证 2048 可整除
+        if nb < 2:
             raise SystemExit(f"{d}: no train blocks")
-        tr.append(body[: nb * a.block_train].reshape(-1, a.block_train))
+        big = body[: nb * a.block_train].reshape(-1, a.block_train)
+        tr.append(big)
         per[d] = int(nb)
+        per2048[d] = int(nb // 2)
         print(f"[{d}] train_blocks={nb} ({nb*a.block_train/1e6:.2f}M tok)", flush=True)
     train = proportional_interleave(tr)
+
+    # 比例交错后再劈分：交错顺序与粒度无关，b1024/b512 就是 b2048 的劈分
+    train2048 = train.reshape(-1, a.block_train * 2)
+    train1024 = train2048.reshape(-1, a.block_train)
+    train512 = train2048.reshape(-1, a.block_train // 2)
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "train_b1024.npy", train)
+    np.save(out / "train_b2048.npy", train2048)
+    np.save(out / "train_b512.npy", train512)
     np.save(out / "test_b512.npy", test)
     meta["_total"] = {
         "domains": names,
@@ -142,9 +153,13 @@ def main() -> None:
         "test_block": a.block_test,
         "train_blocks": int(len(train)), "train_block": a.block_train,
         "train_blocks_per_domain": per,
+        "train_blocks_per_domain_2048": per2048,
         "train_tokens": int(len(train) * a.block_train),
         "mix_share": {d: round(per[d] / sum(per.values()), 4) for d in names},
-        "note": "test labels = i % 4 == " + "/".join(names) + "; train interleave = proportional",
+        "granularities": {"b2048": int(len(train2048)), "b1024": int(len(train1024)),
+                          "b512": int(len(train512))},
+        "note": "test labels = i % 4 == " + "/".join(names)
+                + "; train interleave = proportional; 512/1024/2048 是同一条 2048 网格的劈分",
     }
     (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"[done] train={train.shape} test={test.shape} -> {out}", flush=True)

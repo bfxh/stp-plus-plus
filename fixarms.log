@@ -79,3 +79,11 @@
 [p44] ctx1024_s15360 try1 01:15:25
 [p44] ctx1024_s15360 try1 rc=0 02:59:26
 [p44] ctx1024_s15360 DONE 02:59:26
+[p45] start 05:53:49
+[p45] ctx1024_quad_s3840 try1 05:53:49
+[p45] ctx1024_quad_s3840 try1 rc=0 06:54:14
+[p45] ctx1024_quad_s3840 DONE 06:54:14
+[p43r] start 06:58:17
+[p43r] quad_mixwin_s3840 try1 06:58:17
+[p43r] quad_mixwin_s3840 try1 rc=0 09:05:02
+[p43r] quad_mixwin_s3840 DONE 09:05:03

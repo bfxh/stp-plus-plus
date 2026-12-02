@@ -178,5 +178,37 @@
       "tokens": 102200
     },
     "sec": 25.0
+  },
+  "_meta": {
+    "ruler": "mc_quad",
+    "label": "domain = i % 4 (code/chat/zh/wt103), 50 blocks each",
+    "blocks": 200,
+    "view": "单归一化 official_512[:200], 102200 token",
+    "base_ce": 2.5513,
+    "produced_by": "scripts/eval_ck_multi.py --off_cache /mnt/f/aiwork/mc_quad --views ''",
+    "report": "runs/big/quad_report.json (per-domain CE + paired stratified bootstrap)",
+    "status": "CURRENT",
+    "tags": 20,
+    "updated": "2026-12-02 09:11"
+  },
+  "ctx1024_quad_s3840": {
+    "step": 3840,
+    "official_512": {
+      "blocks": 200,
+      "ce": 2.315550455589817,
+      "ppl": 10.130497773374575,
+      "tokens": 102200
+    },
+    "sec": 72.3
+  },
+  "quad_mixwin_s3840": {
+    "step": 3840,
+    "official_512": {
+      "blocks": 200,
+      "ce": 2.3121390866393448,
+      "ppl": 10.095997787365803,
+      "tokens": 102200
+    },
+    "sec": 144.2
   }
 }

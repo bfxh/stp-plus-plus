@@ -128,5 +128,15 @@
       "tokens": 102200
     },
     "sec": 46.2
+  },
+  "_meta": {
+    "ruler": "mc_ctx1024",
+    "label": "domain = i % 3 (code/chat/zh), no wt103",
+    "status": "HISTORICAL / superseded",
+    "why": "四域尺 mc_quad 上线后同一批臂的数字全部变化；本文件只用于回溯旧结论",
+    "comparable_with": "ledger_quad.json 的绝对数字禁止与本文件并列",
+    "view": "单归一化 official_512[:200]",
+    "tags": 13,
+    "updated": "2026-12-02 09:11"
   }
 }

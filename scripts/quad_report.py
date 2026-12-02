@@ -59,7 +59,7 @@ def main() -> None:
     ap.add_argument("--out", default="runs/big/quad_report.json")
     a = ap.parse_args()
 
-    tags = sorted(json.load(open(a.ledger)))
+    tags = sorted(t for t in json.load(open(a.ledger)) if not t.startswith("_"))
     ndom = len(DOMAINS)
     rows, banks = [], {}
     for tag in tags:
