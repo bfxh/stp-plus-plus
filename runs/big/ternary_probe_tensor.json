@@ -1,0 +1,42 @@
+{
+  "base_ce": 2.5513446159885356,
+  "blocks": 200,
+  "tied_embeddings": true,
+  "quant": "abs-mean alpha_mode=tensor, clamp(round(w/alpha),-1,1)",
+  "variants": {
+    "no_head": {
+      "ce": 11.7918,
+      "delta": 9.2405,
+      "delta_boot": [
+        9.2406,
+        9.1524,
+        9.3297
+      ],
+      "zero_frac": 0.3257,
+      "tensors": 112,
+      "domains": {
+        "0": {
+          "ce_base": 1.9747,
+          "ce_ternary": 12.094,
+          "delta": 10.1193
+        },
+        "1": {
+          "ce_base": 1.7164,
+          "ce_ternary": 10.3664,
+          "delta": 8.6501
+        },
+        "2": {
+          "ce_base": 3.649,
+          "ce_ternary": 13.9742,
+          "delta": 10.3252
+        },
+        "3": {
+          "ce_base": 2.8653,
+          "ce_ternary": 10.7326,
+          "delta": 7.8673
+        }
+      },
+      "sec": 29.6
+    }
+  }
+}

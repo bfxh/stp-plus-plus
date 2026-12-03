@@ -128,6 +128,8 @@ def main() -> None:
     print(json.dumps({"variant": "no_head", **{k: v for k, v in out["variants"]["no_head"].items() if k != "domains"}}), flush=True)
 
     if a.skip_head:
+        with open(a.out, "w") as f:
+            json.dump(out, f, indent=2)
         print("wrote", a.out, "(skip_head: variant 2 not run)", flush=True)
         return
 
