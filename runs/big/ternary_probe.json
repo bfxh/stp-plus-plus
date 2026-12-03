@@ -1,0 +1,75 @@
+{
+  "base_ce": 2.5513446159885356,
+  "blocks": 200,
+  "tied_embeddings": true,
+  "quant": "abs-mean alpha_mode=row, clamp(round(w/alpha),-1,1)",
+  "variants": {
+    "no_head": {
+      "ce": 12.6853,
+      "delta": 10.1339,
+      "delta_boot": [
+        10.1341,
+        10.0405,
+        10.2259
+      ],
+      "zero_frac": 0.3155,
+      "tensors": 112,
+      "domains": {
+        "0": {
+          "ce_base": 1.9747,
+          "ce_ternary": 12.6029,
+          "delta": 10.6282
+        },
+        "1": {
+          "ce_base": 1.7164,
+          "ce_ternary": 10.9308,
+          "delta": 9.2144
+        },
+        "2": {
+          "ce_base": 3.649,
+          "ce_ternary": 15.9559,
+          "delta": 12.3069
+        },
+        "3": {
+          "ce_base": 2.8653,
+          "ce_ternary": 11.2514,
+          "delta": 8.3861
+        }
+      },
+      "sec": 37.5
+    },
+    "all": {
+      "ce": 10.8331,
+      "delta": 8.2818,
+      "delta_boot": [
+        8.2827,
+        8.2128,
+        8.3527
+      ],
+      "zero_frac": 0.3156,
+      "domains": {
+        "0": {
+          "ce_base": 1.9747,
+          "ce_ternary": 10.9648,
+          "delta": 8.9901
+        },
+        "1": {
+          "ce_base": 1.7164,
+          "ce_ternary": 9.5728,
+          "delta": 7.8565
+        },
+        "2": {
+          "ce_base": 3.649,
+          "ce_ternary": 12.8869,
+          "delta": 9.2379
+        },
+        "3": {
+          "ce_base": 2.8653,
+          "ce_ternary": 9.908,
+          "delta": 7.0426
+        }
+      },
+      "sec": 47.4
+    }
+  }
+}

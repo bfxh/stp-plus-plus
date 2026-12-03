@@ -486,3 +486,51 @@ python3 scripts/slim_ck.py --root /home/lbx13/ck --min-mb 300
   据此撤回（C27 自我修正）。
 - 判决：**窗口轴维持关闭**（P-43 否决，且这次是干净对照下的否决）。以后不再做窗口实验，
   除非换的是"训练窗与评测窗的匹配"这类题目，而不是"多窗轮换"。
+
+
+---
+
+## 13. 三值化探针：1B 基座直接三值化 = 知识清零（2026-12-03）
+
+外界一直有"用三进制/{-1,0,+1} 权重省算力"的说法，所以这次不开训练臂，只做**纯推理测量**：
+把冻结基座按 BitNet 的 abs-mean 规则三值化，在同一把 `mc_quad` 尺上量 CE。不训练，因此
+不涉及优化器、不涉及预算，只回答一个问题——1B 的 bf16 权重里，三值能保留多少。
+
+**量化规则**：`alpha = mean(|W|)`，`W_q = alpha * clamp(round(W / alpha), -1, +1)`。
+两个尺度变体（per-output-channel / per-tensor），三个范围变体。脚本 `scripts/ternary_probe.py`，
+基座逐块 NLL 用已存的 `runs/big/nll_quad/base_quad.npz` 做配对（B=4000，按域分层）。
+
+| 变体 | 量化范围 | α 尺度 | CE | Δ vs 基座 2.5513 | 95% CI | 零权重占比 |
+|---|---|---|---|---|---|---|
+| no_head | 112 个 block 内 Linear | per-row | **12.6853** | **+10.1339** | [+10.04, +10.23] | 31.6% |
+| all | 上者 + lm_head（tied，含输入嵌入） | per-row | 10.8331 | +8.2818 | [+8.21, +8.35] | 31.6% |
+| no_head | 112 个 block 内 Linear | per-tensor | 11.7918 | +9.2405 | [+9.15, +9.33] | 32.6% |
+
+**怎么读这三个数**：`ln(128256) = 11.76` 是"对 12.8 万词表输出均匀分布"的 CE。
+per-row 的 12.69 已经**高于**均匀分布，per-tensor 的 11.79 基本就是均匀分布——
+也就是说模型不是"变差一点"，是**判读能力被清零**。
+
+- 尺度换成 per-tensor 只把 CE 从 12.69 拉到 11.79，没有改变结论：问题不在 α 选得细不细。
+- 加上 lm_head/tied embedding 反而"好一点"（12.69→10.83），但仍在随机附近，不构成可用性。
+- 与"损失 <0.05 就可行"的判据差了**两个数量级**。**"三值只做推理"在 1B 上不成立**
+  （至少 post-hoc abs-mean 这一版不成立）。
+
+**边界（必须一起读）**：本实验没有做激活量化、没有 QAT/持续训练、没有保护首尾层，
+所以它证明的是"**训好的 bf16 1B 不能事后三值化**"，不是"三值架构在 1B 上不可能"。
+BitNet 的收益来自从头训 + 专用 kernel；在 4060 Ti（sm_89，无低比特 MMA）上就算从头训，
+也不能把三值权重换成张量核吞吐——这条轴在当前硬件上仍然没有兑现路径。
+
+**副产品**：仓库里此前确实**没有任何三值/低比特代码**（`ternary/bitnet/int2` 命中 0 处），
+这一节是第一次真正测它，而不是"想过没做"。
+
+**复现**：
+
+```bash
+python scripts/ternary_probe.py --alpha row \
+  --corpus /mnt/f/aiwork/mc_quad --base_nll runs/big/nll_quad/base_quad.npz \
+  --out runs/big/ternary_probe.json --nll_dir runs/big/nll_quad
+python scripts/ternary_probe.py --alpha tensor --skip_head \
+  --out runs/big/ternary_probe_tensor.json --nll_dir runs/big/nll_quad
+```
+
+逐块 NLL：`runs/big/nll_quad/ternary_{no_head,all}_{row,tensor}.npz`（键 `nll/ntok/block`）。
